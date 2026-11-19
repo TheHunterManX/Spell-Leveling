@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Licensed under the GNU General Public License, version 3 or later; see LICENSE.txt.
 cmake_minimum_required(VERSION 3.21)
-project(spellleveling LANGUAGES CXX VERSION 0.1.0)
+project(spellleveling LANGUAGES CXX VERSION 1.3.0)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -30,6 +30,20 @@ else()
 	set(SPL_SRC "${CMAKE_CURRENT_SOURCE_DIR}")
 endif()
 
+# The default ini is built into the plugin: it is written when an ini with another IniVersion has to be replaced. The ini is next
+# to this file in the project folder, and two folders up (in SKSE\Plugins) in the release archive.
+set(SPL_INI "${CMAKE_CURRENT_SOURCE_DIR}/SpellLeveling.ini")
+if(NOT EXISTS "${SPL_INI}")
+	set(SPL_INI "${CMAKE_CURRENT_SOURCE_DIR}/../../SpellLeveling.ini")
+endif()
+if(NOT EXISTS "${SPL_INI}")
+	message(FATAL_ERROR "SpellLeveling.ini not found (next to this file, or two folders up)")
+endif()
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${SPL_INI}")
+file(READ "${SPL_INI}" SPL_INI_TEXT)
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/generated/default_ini.h"
+	"#pragma once\ninline constexpr const char* kDefaultIniText = R\"SLINI(${SPL_INI_TEXT})SLINI\";\n")
+
 add_commonlibsse_plugin(spellleveling
 	AUTHOR "TheHunterManX"
 	NAME "SpellLeveling"
@@ -38,7 +52,7 @@ add_commonlibsse_plugin(spellleveling
 
 set_target_properties(spellleveling PROPERTIES OUTPUT_NAME "SpellLeveling")
 
-target_include_directories(spellleveling PRIVATE ${SPL_SRC})
+target_include_directories(spellleveling PRIVATE ${SPL_SRC} ${CMAKE_CURRENT_BINARY_DIR}/generated)
 target_precompile_headers(spellleveling PRIVATE ${SPL_SRC}/pch.h)
 
 # Dev aid: a linker map turns a crash address from the log into a function name.

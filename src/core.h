@@ -31,6 +31,16 @@ namespace core
 	// with another number (or none) is saved as .old and replaced by the defaults when the game starts.
 	inline constexpr int kIniVersion = 1;
 
+	// One entry of ExcludedSpells: "Plugin.esp|EditorID", "Plugin.esp|0x12FCD", or a bare editor id or spell name.
+	struct SpellFilter
+	{
+		std::string   text;    // as written, for the log
+		std::string   plugin;  // lower case; empty = any plugin
+		std::string   id;      // lower case: an editor id or a spell name
+		bool          hasFormID = false;
+		std::uint32_t formID = 0;  // the id inside the plugin, when the part after | reads as a hex number
+	};
+
 	struct Settings
 	{
 		// [XP]
@@ -42,6 +52,7 @@ namespace core
 		double referenceCost = 50.0;
 		double minCostFactor = 0.25;
 		double maxCostFactor = 4.0;
+		bool   xpUsesReducedCost = false;  // true: XP follows the cost after skill, perks and gear (never this mod's own discount)
 		double concentrationXpPerSecond = 1.0;
 		double sameSpellCooldown = 1.0;
 		// XP from casting while in combat is multiplied by a number that grows in a straight line with the level of the
@@ -82,6 +93,7 @@ namespace core
 
 		// [Spells]
 		std::set<int> excludedArchetypes;  // the game's effect archetype numbers
+		std::vector<SpellFilter> excludedSpells;  // spells that neither level nor get a bonus
 
 		// [Debug]
 		bool verbose = false;
@@ -119,6 +131,14 @@ namespace core
 		double        xp = 0.0;
 	};
 
+	// The entries of an ExcludedSpells line (comma separated).
+	std::vector<SpellFilter> parse_spell_filters(const std::string& a_list);
+
+	// Which entry leaves this spell out, or -1. a_plugin is the file that defines the spell (empty for one created while
+	// playing), a_localID its id inside that file, a_editorID may be empty, a_name is the
+	// spell's own name. Letter case does not count.
+	int spell_filter_match(const std::vector<SpellFilter>& a_filters, const std::string& a_plugin, std::uint32_t a_localID, const std::string& a_editorID, const std::string& a_name);
+
 	// The level that counts: the stored level, held at LevelCap.
 	std::uint32_t effective_level(const Settings& a_settings, std::uint32_t a_level);
 
@@ -138,11 +158,23 @@ namespace core
 	double cast_xp(const Settings& a_settings, double a_costFactor, bool a_dual, double a_combatMultiplier);
 	double concentration_xp(const Settings& a_settings, double a_costFactor, double a_seconds, double a_combatMultiplier);
 
+	// A negative XpSpeed works as its absolute value and also turns off all XP outside combat.
+	bool xp_allowed(const Settings& a_settings, bool a_inCombat);
+
 	// Adds a_rawXp (before XpSpeed) and levels up as far as the XP goes and the cap allows. Returns the levels gained.
 	std::uint32_t add_xp(const Settings& a_settings, Progress& a_progress, double a_rawXp);
 
 	// "[Lv. 12] Fireball", or the plain name at level 0 when ShowLevelZero is off.
 	std::string display_name(const Settings& a_settings, const std::string& a_base, std::uint32_t a_effectiveLevel);
+
+	// The name a display name was made from: "[Lv. 12] Fireball" -> "Fireball" under the NameFormat in use. A name that does not
+	// fit the format comes back as it is. For spells another mod creates while playing, whose saved name may be one this
+	// plugin wrote.
+	std::string strip_display_name(const Settings& a_settings, const std::string& a_name);
+
+	// The number SKSE gives a spell in the menus ("itemId"): a hash of its name and form id. SkyUI's favourite groups
+	// remember their spells by it, so it changes whenever the name does.
+	std::int32_t favorites_item_id(const std::string& a_name, std::uint32_t a_formID);
 
 	// "XP to Lv. 2  [||||||||||..........]  12 / 32", or the cap notice.
 	std::string xp_line(const Settings& a_settings, const Progress& a_progress);

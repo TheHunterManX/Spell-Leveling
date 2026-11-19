@@ -25,13 +25,23 @@ namespace progress
 	// Finds every levelable spell (vanilla and modded) and remembers its original name.
 	void on_data_loaded();
 
+	// Starts noting the editor id of every spell record the game loads (for ExcludedSpells). Call once from the plugin
+	// load, before the game reads its data.
+	void install_editor_ids();
+
 	// Registers the cosave callbacks. Call once from the plugin load.
 	void install_serialization();
 
 	// Rewrites every spell's name from its current level (after a load, a new game, a revert).
-	void refresh_names();
+	// With a_favorites (once a game is loaded) SkyUI's favourite groups are told the names their spells have now.
+	void refresh_names(bool a_favorites = false);
+
+	// Starts tracking the spells another mod created while playing and gave to the player (Altar of Spellmaking and the like).
+	// Cheap when there is nothing new; called about once a second and after a load. Main thread.
+	void adopt_player_spells();
 
 	// True for spells that take part: castable spells (not powers, shouts, scrolls, enchantments).
+	// A spell created while playing starts to take part the first time it is asked about.
 	bool tracked(const RE::SpellItem* a_spell);
 
 	// Level after the LevelCap, 0 for a spell that is not tracked.

@@ -1,5 +1,5 @@
 SPELL LEVELING  (SKSE plugin for Skyrim Special Edition)
-Version 1.1
+Version 1.3
 
 The mod makes each spell now have its own level and gains experience every time you cast it.
 Use a spell enough and it'll increase magnitude and decrease spell cost.
@@ -12,9 +12,12 @@ Main Features
 	- Level-up notifications: A short on-screen message tells you when a spell levels up.
 	- Fully configurable: An ini file lets you set the XP rate, level cap, and scaling.
 	- Works with any spell: Vanilla spells and spells added by other mods are *supported, with no patches needed.
+	Spells created while playing (Altar of Spellmaking) level too; their progress is saved under the spell's name.
+	- Exclude spells: list spells in the ini (ExcludedSpells) by Plugin.esp|EditorID, Plugin.esp|FormID or name,
+	and the mod leaves them alone completely.
 	- Light on scripts: Built to avoid noticeable performance impact.
 	
-*tested with Apocolypse, Mysticism, Odin, Triumvirate
+*tested with Apocalypse, Mysticism, Odin, Triumvirate
 
 Requirements
 	- Skyrim Special Edition / Anniversary Edition

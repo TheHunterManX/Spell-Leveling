@@ -45,7 +45,9 @@ namespace
 		case SKSE::MessagingInterface::kPostLoadGame:
 		case SKSE::MessagingInterface::kNewGame:
 			// The cosave has been read by now: write every spell's name from its level.
-			progress::refresh_names();
+			// After a load SkyUI's favourite groups are told the names, and spells another mod created are picked up.
+			progress::refresh_names(a_msg->type == SKSE::MessagingInterface::kPostLoadGame);
+			SKSE::GetTaskInterface()->AddTask([] { progress::adopt_player_spells(); });
 			if (a_msg->type == SKSE::MessagingInterface::kPostLoadGame) {
 				if (selftest::is_on()) {
 					// The load has only just finished: give the player a few seconds to be standing in the world before
@@ -101,6 +103,7 @@ SKSE_PLUGIN_LOAD(const SKSE::LoadInterface* a_skse)
 			return EXCEPTION_CONTINUE_SEARCH;
 		});
 	}
+	progress::install_editor_ids();
 	progress::install_serialization();
 	SKSE::GetMessagingInterface()->RegisterListener(on_message);
 	return true;

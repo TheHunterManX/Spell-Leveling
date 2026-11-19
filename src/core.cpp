@@ -95,7 +95,7 @@ namespace core
 			}
 		}
 
-		void parse_archetype_set(const std::string& a_list, const ArchetypeTable& a_table, std::set<int>& a_out, std::vector<std::string>& a_messages)
+		void parse_archetype_set(const char* a_key, const std::string& a_list, const ArchetypeTable& a_table, std::set<int>& a_out, std::vector<std::string>& a_messages)
 		{
 			a_out.clear();
 			std::size_t start = 0;
@@ -110,7 +110,7 @@ namespace core
 					if (it != a_table.end()) {
 						a_out.insert(it->second);
 					} else {
-						a_messages.push_back(std::format("unknown effect archetype '{}' in ExcludedArchetypes, ignored", name));
+						a_messages.push_back(std::format("unknown effect archetype '{}' in {}, ignored", name, a_key));
 					}
 				}
 				start = end + 1;
@@ -119,7 +119,7 @@ namespace core
 
 		void parse_archetypes(const std::string& a_list, const ArchetypeTable& a_table, Settings& a_settings, std::vector<std::string>& a_messages)
 		{
-			parse_archetype_set(a_list, a_table, a_settings.excludedArchetypes, a_messages);
+			parse_archetype_set("ExcludedArchetypes", a_list, a_table, a_settings.excludedArchetypes, a_messages);
 		}
 
 		void parse_schools(const std::string& a_list, std::set<int>& a_out, std::vector<std::string>& a_messages)
@@ -170,6 +170,9 @@ namespace core
 			}
 			// Clamp before converting: a huge value must not overflow the int.
 			a_target = static_cast<int>(std::clamp(parsed, static_cast<double>(a_min), static_cast<double>(a_max)));
+			if (parsed < static_cast<double>(a_min) || parsed > static_cast<double>(a_max)) {
+				a_messages.push_back(std::format("{} = {} is outside {}..{}, using {}", a_key, parsed, a_min, a_max, a_target));
+			}
 		}
 
 		void set_bool(const char* a_key, const std::string& a_value, bool& a_target, std::vector<std::string>& a_messages)
@@ -195,7 +198,7 @@ namespace core
 
 		void apply(const std::string& a_key, const std::string& a_value, const ArchetypeTable& a_table, Settings& s, std::vector<std::string>& m)
 		{
-			if (a_key == "xpspeed") set_double("XpSpeed", a_value, s.xpSpeed, 0.0, 1000.0, m);
+			if (a_key == "xpspeed") set_double("XpSpeed", a_value, s.xpSpeed, -1000.0, 1000.0, m);
 			else if (a_key == "xpbase") set_double("XpBase", a_value, s.xpBase, 0.01, 1.0e9, m);
 			else if (a_key == "xpscale") set_double("XpScale", a_value, s.xpScale, 0.0, 1.0e9, m);
 			else if (a_key == "xppower") set_double("XpPower", a_value, s.xpPower, 0.0, 6.0, m);
@@ -203,10 +206,11 @@ namespace core
 			else if (a_key == "referencecost") set_double("ReferenceCost", a_value, s.referenceCost, 1.0, 1.0e6, m);
 			else if (a_key == "mincostfactor") set_double("MinCostFactor", a_value, s.minCostFactor, 0.0, 1000.0, m);
 			else if (a_key == "maxcostfactor") set_double("MaxCostFactor", a_value, s.maxCostFactor, 0.0, 1000.0, m);
+			else if (a_key == "xpusesreducedcost") set_bool("XpUsesReducedCost", a_value, s.xpUsesReducedCost, m);
 			else if (a_key == "concentrationxppersecond") set_double("ConcentrationXpPerSecond", a_value, s.concentrationXpPerSecond, 0.0, 1000.0, m);
 			else if (a_key == "samespellcooldown") set_double("SameSpellCooldown", a_value, s.sameSpellCooldown, 0.0, 60.0, m);
-			else if (a_key == "combatxpminmultiplier") set_double("CombatXpMinMultiplier", a_value, s.combatXpMinMultiplier, 0.0, 100.0, m);
-			else if (a_key == "combatxpmaxmultiplier") set_double("CombatXpMaxMultiplier", a_value, s.combatXpMaxMultiplier, 0.0, 100.0, m);
+			else if (a_key == "combatxpminmultiplier") set_double("CombatXpMinMultiplier", a_value, s.combatXpMinMultiplier, 0.0, 10000.0, m);
+			else if (a_key == "combatxpmaxmultiplier") set_double("CombatXpMaxMultiplier", a_value, s.combatXpMaxMultiplier, 0.0, 10000.0, m);
 			else if (a_key == "combatxpminlevel") set_int("CombatXpMinLevel", a_value, s.combatXpMinLevel, 0, 1000000, m);
 			else if (a_key == "combatxpmaxlevel") set_int("CombatXpMaxLevel", a_value, s.combatXpMaxLevel, 0, 1000000, m);
 			else if (a_key == "levelcap") set_int("LevelCap", a_value, s.levelCap, 0, 1000000, m);
@@ -215,7 +219,7 @@ namespace core
 			else if (a_key == "maxdurationmultiplier") set_double("MaxDurationMultiplier", a_value, s.maxDurationMultiplier, 0.0, 1.0e6, m);
 			else if (a_key == "durationminseconds") set_int("DurationMinSeconds", a_value, s.durationMinSeconds, 0, 1000000, m);
 			else if (a_key == "durationschools") parse_schools(a_value, s.durationSchools, m);
-			else if (a_key == "durationexcludedarchetypes") parse_archetype_set(a_value, a_table, s.durationExcludedArchetypes, m);
+			else if (a_key == "durationexcludedarchetypes") parse_archetype_set("DurationExcludedArchetypes", a_value, a_table, s.durationExcludedArchetypes, m);
 			else if (a_key == "costperlevel") set_double("CostPerLevel", a_value, s.costPerLevel, -10.0, 10.0, m);
 			else if (a_key == "costfloor") set_double("CostFloor", a_value, s.costFloor, 0.0, 1.0, m);
 			else if (a_key == "maxmagnitudemultiplier") set_double("MaxMagnitudeMultiplier", a_value, s.maxMagnitudeMultiplier, 0.0, 1.0e6, m);
@@ -236,6 +240,7 @@ namespace core
 					s.nameFormat = a_value;
 				}
 			} else if (a_key == "excludedarchetypes") parse_archetypes(a_value, a_table, s, m);
+			else if (a_key == "excludedspells") s.excludedSpells = parse_spell_filters(a_value);
 			else if (a_key == "iniversion") set_int("IniVersion", a_value, s.iniVersion, 0, 1000000, m);
 			else if (a_key == "verboselog") set_bool("VerboseLog", a_value, s.verbose, m);
 			else m.push_back(std::format("unknown setting '{}', ignored", a_key));
@@ -249,7 +254,7 @@ namespace core
 		auto& messages = a_messages ? *a_messages : local;
 		parse_archetypes(kDefaultExcludedArchetypes, a_archetypes, settings, messages);
 		parse_schools(kDefaultDurationSchools, settings.durationSchools, messages);
-		parse_archetype_set(kDefaultDurationExcludedArchetypes, a_archetypes, settings.durationExcludedArchetypes, messages);
+		parse_archetype_set("DurationExcludedArchetypes", kDefaultDurationExcludedArchetypes, a_archetypes, settings.durationExcludedArchetypes, messages);
 		return settings;
 	}
 
@@ -348,6 +353,11 @@ namespace core
 		return factor;
 	}
 
+	bool xp_allowed(const Settings& a_settings, bool a_inCombat)
+	{
+		return !(a_settings.xpSpeed < 0.0) || a_inCombat;
+	}
+
 	std::uint32_t add_xp(const Settings& a_settings, Progress& a_progress, double a_rawXp)
 	{
 		if (!(a_rawXp > 0.0)) {
@@ -358,7 +368,7 @@ namespace core
 			return 0;  // at the cap: no XP piles up for later
 		}
 		const auto before = a_progress.level;
-		a_progress.xp += a_rawXp * a_settings.xpSpeed;
+		a_progress.xp += a_rawXp * std::fabs(a_settings.xpSpeed);
 		for (int guard = 0; guard < 10000 && a_progress.level < cap; ++guard) {
 			const double need = xp_needed(a_settings, a_progress.level);
 			if (a_progress.xp < need) {
@@ -401,6 +411,171 @@ namespace core
 		bar += a_settings.xpBarClose;
 		// Only plain characters, and no '<' '>' or '%': the game runs this text through its own tag and format code.
 		return std::format("XP to Lv. {}  {}  {} / {}", level + 1, bar, static_cast<long long>(std::floor(have)), static_cast<long long>(std::ceil(need)));
+	}
+
+	namespace
+	{
+		// One piece of a NameFormat: plain text, the level or the name.
+		struct NamePiece
+		{
+			enum Kind { kText, kLevel, kName } kind = kText;
+			std::string text;
+		};
+
+		std::vector<NamePiece> name_pieces(const std::string& a_format)
+		{
+			std::vector<NamePiece> out;
+			std::size_t            at = 0;
+			while (at < a_format.size()) {
+				const auto level = a_format.find("{level}", at);
+				const auto name = a_format.find("{name}", at);
+				const auto next = std::min(level, name);
+				if (next == std::string::npos) {
+					out.push_back({ NamePiece::kText, a_format.substr(at) });
+					break;
+				}
+				if (next > at) {
+					out.push_back({ NamePiece::kText, a_format.substr(at, next - at) });
+				}
+				if (next == level) {
+					out.push_back({ NamePiece::kLevel, {} });
+					at = next + 7;
+				} else {
+					out.push_back({ NamePiece::kName, {} });
+					at = next + 6;
+				}
+			}
+			return out;
+		}
+
+		// Whether a_text from a_at on is the pieces from a_piece on; the text that stood for {name} goes to a_name.
+		bool match_pieces(const std::vector<NamePiece>& a_pieces, std::size_t a_piece, const std::string& a_text, std::size_t a_at, std::string& a_name)
+		{
+			if (a_piece == a_pieces.size()) {
+				return a_at == a_text.size();
+			}
+			const auto& piece = a_pieces[a_piece];
+			if (piece.kind == NamePiece::kText) {
+				return a_text.compare(a_at, piece.text.size(), piece.text) == 0 && match_pieces(a_pieces, a_piece + 1, a_text, a_at + piece.text.size(), a_name);
+			}
+			if (piece.kind == NamePiece::kLevel) {
+				std::size_t end = a_at;
+				while (end < a_text.size() && std::isdigit(static_cast<unsigned char>(a_text[end]))) {
+					++end;
+				}
+				for (; end > a_at; --end) {  // the longest run of digits first
+					if (match_pieces(a_pieces, a_piece + 1, a_text, end, a_name)) {
+						return true;
+					}
+				}
+				return false;
+			}
+			for (std::size_t end = a_text.size(); end > a_at; --end) {  // the longest name first
+				std::string inner;
+				if (match_pieces(a_pieces, a_piece + 1, a_text, end, inner)) {
+					a_name = a_text.substr(a_at, end - a_at);
+					return true;
+				}
+			}
+			return false;
+		}
+	}
+
+	std::string strip_display_name(const Settings& a_settings, const std::string& a_name)
+	{
+		const auto pieces = name_pieces(a_settings.nameFormat);
+		int        names = 0;
+		int        levels = 0;
+		for (const auto& piece : pieces) {
+			names += piece.kind == NamePiece::kName ? 1 : 0;
+			levels += piece.kind == NamePiece::kLevel ? 1 : 0;
+		}
+		if (names != 1 || levels != 1) {
+			return a_name;  // a format without a level leaves nothing to take off
+		}
+		std::string out = a_name;
+		for (int i = 0; i < 4; ++i) {  // a name that was written twice over is taken off twice
+			std::string inner;
+			if (!match_pieces(pieces, 0, out, 0, inner) || inner.empty()) {
+				break;
+			}
+			out = inner;
+		}
+		return out;
+	}
+
+	std::vector<SpellFilter> parse_spell_filters(const std::string& a_list)
+	{
+		std::vector<SpellFilter> out;
+		std::size_t              start = 0;
+		while (start <= a_list.size()) {
+			auto end = a_list.find(',', start);
+			if (end == std::string::npos) {
+				end = a_list.size();
+			}
+			const auto entry = trim(a_list.substr(start, end - start));
+			start = end + 1;
+			if (entry.empty()) {
+				continue;
+			}
+			SpellFilter filter;
+			filter.text = entry;
+			const auto bar = entry.find('|');
+			if (bar == std::string::npos) {
+				filter.id = lower(entry);
+			} else {
+				filter.plugin = lower(trim(entry.substr(0, bar)));
+				filter.id = lower(trim(entry.substr(bar + 1)));
+				// "0x12FCD", "12FCD" and "02012FCD" all read as a form id; so does an editor id made of hex digits only, which
+				// is why the text is kept and compared as an editor id too.
+				std::string digits = filter.id;
+				if (digits.rfind("0x", 0) == 0) {
+					digits.erase(0, 2);
+				}
+				if (!digits.empty() && digits.size() <= 8 && digits.find_first_not_of("0123456789abcdef") == std::string::npos) {
+					const auto value = static_cast<std::uint32_t>(std::stoul(digits, nullptr, 16));
+					filter.hasFormID = true;
+					filter.formID = (value >> 24) == 0xFE ? (value & 0x0FFFu) : (value & 0x00FFFFFFu);  // without the load order part
+				}
+			}
+			if (!filter.id.empty()) {
+				out.push_back(std::move(filter));
+			}
+		}
+		return out;
+	}
+
+	int spell_filter_match(const std::vector<SpellFilter>& a_filters, const std::string& a_plugin, std::uint32_t a_localID, const std::string& a_editorID, const std::string& a_name)
+	{
+		if (a_filters.empty()) {
+			return -1;
+		}
+		const auto plugin = lower(a_plugin);
+		const auto editorID = lower(a_editorID);
+		const auto name = lower(a_name);
+		for (std::size_t i = 0; i < a_filters.size(); ++i) {
+			const auto& filter = a_filters[i];
+			if (!filter.plugin.empty() && filter.plugin != plugin) {
+				continue;
+			}
+			if ((filter.hasFormID && !plugin.empty() && filter.formID == a_localID) || (!editorID.empty() && filter.id == editorID) || (!name.empty() && filter.id == name)) {
+				return static_cast<int>(i);
+			}
+		}
+		return -1;
+	}
+
+	std::int32_t favorites_item_id(const std::string& a_name, std::uint32_t a_formID)
+	{
+		// As SKSE's HashItemId: a CRC-32 of the name, started from the form's id without its load order part.
+		std::uint32_t result = ~((a_formID >> 24) == 0xFE ? (a_formID & 0x0FFFu) : (a_formID & 0x00FFFFFFu));
+		for (const unsigned char c : a_name) {
+			result ^= c;
+			for (int bit = 0; bit < 8; ++bit) {
+				result = (result >> 1) ^ ((result & 1u) ? 0xEDB88320u : 0u);
+			}
+		}
+		return static_cast<std::int32_t>(~result);
 	}
 
 	bool should_toast(const Settings& a_settings, std::uint32_t a_before, std::uint32_t a_after)

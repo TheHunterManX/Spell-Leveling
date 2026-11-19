@@ -190,36 +190,82 @@ namespace hooks
 		// An effect must be scaled exactly once, and before it starts: a buff takes off at the end whatever number is
 		// stored on it, so a number changed after the start would leave the stat permanently off. Two places can
 		// scale it (the caster's "adjust" step and the effect's own Start) and whichever sees it first does the
-		// work; the other finds it in this list and leaves it alone. The match is by identity (effect object,
-		// spell, effect entry) and not by magnitude, because perks change the magnitude in between.
-		bool already_scaled(const RE::ActiveEffect* a_effect)
+		// work and notes it here; the other finds the note and leaves the effect alone.
+		//
+		// The note is matched by identity (effect object, spell, effect entry). That alone is not enough, because the
+		// game hands the address of an effect that has ended to the next one it makes, and holding Flames on and off a
+		// target does that within a frame or two. So:
+		//  - the Start that follows uses the note up: nothing after it can be taken for the same effect;
+		//  - a second "adjust" only counts as the same effect while the numbers are still the ones written here (a new
+		//    effect at the old address carries its unscaled numbers, or numbers that scaling would not change);
+		//  - an "adjust" after a Start that did the work is matched by identity for a quarter of a second, because the
+		//    game's own adjust step changes the numbers in between.
+		// Start does not compare numbers (perks change the magnitude between the two) and waits up to ten seconds, so a
+		// start delayed by a long frame is not scaled a second time.
+		struct Seen
 		{
-			struct Seen
-			{
-				const void*  ae = nullptr;
-				const void*  spell = nullptr;
-				const void*  effect = nullptr;
-				std::int64_t at = 0;
-			};
-			static std::mutex            lock;
-			static std::array<Seen, 256> ring{};
-			static std::size_t           next = 0;
-			constexpr std::int64_t       kWindowMicroseconds = 250000;  // a queued start can be a few frames late
+			const void*  ae = nullptr;
+			const void*  spell = nullptr;
+			const void*  effect = nullptr;
+			float        magnitude = 0.0f;
+			float        duration = 0.0f;
+			std::int64_t at = 0;
+			bool         byStart = false;
+		};
+		std::mutex            g_seenLock;
+		std::array<Seen, 256> g_seen{};
+		std::size_t           g_seenNext = 0;
 
-			const auto now = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
-			std::lock_guard guard(lock);
-			for (const auto& s : ring) {
-				if (s.ae == a_effect && s.spell == a_effect->spell && s.effect == a_effect->effect && now - s.at < kWindowMicroseconds) {
-					return true;
+		std::int64_t now_microseconds()
+		{
+			return std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+		}
+
+		Seen* find_seen(const RE::ActiveEffect* a_effect)
+		{
+			for (auto& s : g_seen) {
+				if (s.ae == a_effect && s.spell == a_effect->spell && s.effect == a_effect->effect) {
+					return &s;
 				}
 			}
-			ring[next++ % ring.size()] = { a_effect, a_effect->spell, a_effect->effect, now };
-			return false;
+			return nullptr;
+		}
+
+		bool already_scaled(const RE::ActiveEffect* a_effect, bool a_start)
+		{
+			constexpr std::int64_t kStartWindow = 10000000;  // adjust, then a (possibly queued) Start
+			constexpr std::int64_t kAdjustWindow = 250000;   // Start, then the adjust step a few frames late
+			const auto      now = now_microseconds();
+			std::lock_guard guard(g_seenLock);
+			auto*           seen = find_seen(a_effect);
+			if (!seen) {
+				return false;
+			}
+			if (a_start) {
+				const bool match = now - seen->at < kStartWindow;
+				*seen = {};
+				return match;
+			}
+			if (seen->byStart) {
+				return now - seen->at < kAdjustWindow;
+			}
+			return seen->magnitude == a_effect->magnitude && seen->duration == a_effect->duration;
+		}
+
+		void note_scaled(const RE::ActiveEffect* a_effect, bool a_start)
+		{
+			std::lock_guard guard(g_seenLock);
+			auto*           seen = find_seen(a_effect);
+			if (!seen) {
+				seen = &g_seen[g_seenNext++ % g_seen.size()];
+			}
+			*seen = { a_effect, a_effect->spell, a_effect->effect, a_effect->magnitude, a_effect->duration, now_microseconds(), a_start };
 		}
 
 		// Scales a new effect if it is the player's and from a levelled spell: its magnitude (for the kinds of effect that
 		// scale) and its duration (for the schools in DurationSchools). a_where is only for the log.
-		void scale_effect(RE::ActiveEffect* a_effect, const RE::Actor* a_caster, const char* a_where)
+		// a_start says which of the two places is asking.
+		void scale_effect(RE::ActiveEffect* a_effect, const RE::Actor* a_caster, bool a_start, const char* a_where)
 		{
 			if (!a_effect || !a_caster || !a_caster->IsPlayerRef()) {
 				return;
@@ -234,7 +280,7 @@ namespace hooks
 			if (magnitudeFactor == 1.0 && durationFactor == 1.0) {
 				return;
 			}
-			if (already_scaled(a_effect)) {
+			if (already_scaled(a_effect, a_start)) {
 				if (config::get().verbose) {
 					logs::info("hooks: {} effect already scaled, {} leaves it", spell->GetName(), a_where);
 				}
@@ -253,6 +299,7 @@ namespace hooks
 				capBefore = accumulating->maximumMagnitude;
 				accumulating->maximumMagnitude = capBefore * static_cast<float>(magnitudeFactor);
 			}
+			note_scaled(a_effect, a_start);
 			if (config::get().verbose) {
 				logs::info("hooks: {} effect magnitude {:.2f} -> {:.2f} (x{:.2f}), duration {:.1f} -> {:.1f} s (x{:.2f}) at {}{}", spell->GetName(), magnitudeBefore,
 					a_effect->magnitude, magnitudeFactor, durationBefore, a_effect->duration, durationFactor, a_where,
@@ -266,7 +313,7 @@ namespace hooks
 		{
 			g_adjustEffect(a_self, a_effect, a_power, a_flag);
 			if (a_self && a_effect) {
-				scale_effect(a_effect, a_self->GetCasterAsActor(), "adjust");
+				scale_effect(a_effect, a_self->GetCasterAsActor(), false, "adjust");
 			}
 		}
 
@@ -281,7 +328,7 @@ namespace hooks
 		{
 			if (a_self && a_self->elapsedSeconds <= 0.0f) {
 				const auto caster = a_self->caster.get();
-				scale_effect(a_self, caster.get(), "start");
+				scale_effect(a_self, caster.get(), true, "start");
 			}
 			// Each class has its own table, so the original is found by the table this object uses.
 			const auto table = a_self ? *reinterpret_cast<std::uintptr_t*>(a_self) : 0;
@@ -486,11 +533,20 @@ namespace hooks
 		void update(RE::ActorMagicCaster* a_self, float a_delta)
 		{
 			g_update(a_self, a_delta);
-			if (!a_self || a_self->state.get() == RE::MagicCaster::State::kNone) {
+			if (!a_self) {
 				return;
 			}
 			const auto* actor = a_self->GetCasterAsActor();
 			if (!actor || !actor->IsPlayerRef()) {
+				return;
+			}
+			// Spells another mod made while playing and gave to the player start to level here, within a second of arriving.
+			static std::chrono::steady_clock::time_point lastLook{};
+			if (const auto now = std::chrono::steady_clock::now(); now - lastLook > std::chrono::seconds(1)) {
+				lastLook = now;
+				progress::adopt_player_spells();
+			}
+			if (a_self->state.get() == RE::MagicCaster::State::kNone) {
 				return;
 			}
 			auto* spell = a_self->currentSpell ? a_self->currentSpell->As<RE::SpellItem>() : nullptr;
@@ -501,6 +557,9 @@ namespace hooks
 			if (a_self->state.get() != RE::MagicCaster::State::kCasting || spell->GetCastingType() != RE::MagicSystem::CastingType::kConcentration) {
 				return;
 			}
+			// XP follows the spell's own cost, asked for without a caster: skill, perks and cost-reduction gear do not
+			// lower it, so a mage who casts for free still levels at the full rate. With XpUsesReducedCost the player's
+			// cost is asked for instead (this plugin's own discount is kept out of it either way).
 			// Worth the same as casting: a spell that drains more magicka per second earns more per second, clamped
 			// like a normal cast. Without this, holding a cheap concentration spell at a wall would out-earn
 			// everything else per magicka spent.
@@ -508,11 +567,13 @@ namespace hooks
 			float       cost = 0.0f;
 			{
 				BaseCost base;
-				cost = spell->CalculateMagickaCost(player());
+				cost = spell->CalculateMagickaCost(c.xpUsesReducedCost ? player() : nullptr);  // no caster: the cost before skill, perks and gear
 			}
 			const double costFactor = core::cost_xp_factor(c, cost);
 			// A long frame (loading, alt-tab) must not pay as if the button had been held through it.
-			progress::add_xp(spell, core::concentration_xp(c, costFactor, std::min(a_delta, 0.25f), combat_multiplier()));
+			if (core::xp_allowed(c, player()->IsInCombat())) {
+				progress::add_xp(spell, core::concentration_xp(c, costFactor, std::min(a_delta, 0.25f), combat_multiplier()));
+			}
 		}
 
 		// --- XP from casting ---------------------------------------------------------------------------------------
@@ -536,6 +597,9 @@ namespace hooks
 				if (!spell || !pc || !progress::tracked(spell)) {
 					return RE::BSEventNotifyControl::kContinue;
 				}
+				if (!core::xp_allowed(config::get(), pc->IsInCombat())) {
+					return RE::BSEventNotifyControl::kContinue;  // a negative XpSpeed: no XP outside combat
+				}
 				// Any cast by the player counts, whatever it came from (hands, a staff, another mod's script). Spam is
 				// held back by the cooldown below and by XP following the spell's cost.
 				const auto& c = config::get();
@@ -551,7 +615,7 @@ namespace hooks
 				float cost = 0.0f;
 				{
 					BaseCost base;
-					cost = spell->CalculateMagickaCost(pc);
+					cost = spell->CalculateMagickaCost(c.xpUsesReducedCost ? player() : nullptr);  // no caster: the cost before skill, perks and gear
 				}
 				const double costFactor = core::cost_xp_factor(c, cost);
 				const bool   dual = dual_casting(pc, spell->GetFormID());
@@ -630,7 +694,7 @@ namespace hooks
 
 	void debug_scale(RE::ActiveEffect* a_effect, const RE::Actor* a_caster)
 	{
-		scale_effect(a_effect, a_caster, "self test");
+		scale_effect(a_effect, a_caster, false, "self test");
 	}
 
 	void debug_cast(RE::SpellItem* a_spell, bool a_dual)
